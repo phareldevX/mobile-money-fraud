@@ -1,0 +1,28 @@
+# Data (never committed: PaySim is ~470 MB and comes from Kaggle)
+/data/
+# app/data/ (small exported sample for the online dashboard) IS committed.
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.ipynb_checkpoints/
+
+# Models / artefacts
+models/
+*.joblib
+*.pkl
+
+# OS / editors
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Secrets
+kaggle.json
+.env
+
+# Local Claude Code launch config
+.claude/

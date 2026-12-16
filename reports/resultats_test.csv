@@ -1,0 +1,8 @@
+﻿modèle,PR-AUC,précision,rappel,F1,alertes,VP,FP,FN,VN,seuil
+Isolation Forest – sans_soldes,0.152,0.063,0.629,0.114,42971,2687,40284,1583,526902,0.5902
+Régression logistique – sans_soldes,0.132,0.089,0.529,0.153,25321,2260,23061,2010,544125,0.7692
+XGBoost – sans_soldes,0.521,0.151,0.785,0.253,22262,3352,18910,918,548276,0.7182
+Isolation Forest – avec_soldes,0.063,0.065,0.607,0.118,39570,2591,36979,1679,530207,0.5393
+Régression logistique – avec_soldes,0.988,0.979,0.992,0.985,4326,4234,92,36,567094,0.9534
+XGBoost – avec_soldes,1.0,1.0,0.993,0.996,4238,4238,0,32,567186,0.9999
+Règle isFlaggedFraud,0.01,1.0,0.003,0.006,13,13,0,4257,567186,0.5
