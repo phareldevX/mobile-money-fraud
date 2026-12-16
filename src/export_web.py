@@ -31,9 +31,8 @@ N_ALERTED_LEGIT = 60
 N_RANDOM_LEGIT = 240
 
 FIGURES = [
-    "01_fraude_par_type", "03_evolution_temporelle", "04_fuite_soldes",
+    "01_fraude_par_type", "03_evolution_temporelle",
     "05_courbes_pr_sans_soldes", "05_courbes_pr_avec_soldes", "06_cout_seuil",
-    "07_matrice_confusion", "08_shap_importance", "11_shap_avec_soldes",
 ]
 
 
@@ -104,11 +103,31 @@ def main() -> None:
 
     # ---------------------------------------------------------------- demo sample
     df = test.assign(score=s_test, pos=np.arange(len(test)))
+    frauds = df[df.isFraud == 1]
+    # Legit volume collapses late in the test period while fraud stays flat. Sample legit
+    # rows with weights that give them the same time profile as frauds, so the replay
+    # mixes both all along instead of opening with a long run of legit transactions.
+    fraud_per_step = frauds.step.value_counts()
+
+    def legit_sample(pool: pd.DataFrame, n: int) -> pd.DataFrame:
+        per_step = pool.step.map(pool.step.value_counts())
+        weights = pool.step.map(fraud_per_step).fillna(0) / per_step
+        return pool.sample(n, weights=weights, random_state=SEED)
+
     pick = pd.concat([
-        df[df.isFraud == 1].sample(N_FRAUD, random_state=SEED),
-        df[(df.isFraud == 0) & (df.score >= thr)].sample(N_ALERTED_LEGIT, random_state=SEED),
-        df[(df.isFraud == 0) & (df.score < thr)].sample(N_RANDOM_LEGIT, random_state=SEED),
+        frauds.sample(N_FRAUD, random_state=SEED),
+        legit_sample(df[(df.isFraud == 0) & (df.score >= thr)], N_ALERTED_LEGIT),
+        legit_sample(df[(df.isFraud == 0) & (df.score < thr)], N_RANDOM_LEGIT),
     ]).sort_values(["step", "pos"])
+
+    # Global importance (mean |SHAP|) on a random sample of the full test period.
+    X_glob = X_test.sample(n=min(5000, len(X_test)), random_state=SEED)
+    glob_vals = np.abs(shap.TreeExplainer(model)(X_glob).values).mean(axis=0)
+    global_importance = sorted(
+        ({"f": readable(c, 0)[0], "v": round(float(v), 3)} for c, v in zip(X_glob.columns, glob_vals)),
+        key=lambda d: -d["v"],
+    )
+    summary["global_importance"] = global_importance
 
     X_pick, _ = get_xy(pick, FEATURE_SET)
     expl = shap.TreeExplainer(model)(X_pick)
