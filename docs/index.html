@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Détection de fraude mobile money – PaySim</title>
+<meta name="description" content="Détection de fraude dans les transactions mobile money (données simulées PaySim) : découpage temporel, fuite de données, XGBoost, seuil par coût métier, SHAP.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Source+Serif+4:opsz,wght@8..60,500;8..60,600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="hero">
+  <div class="wrap">
+    <p class="eyebrow">Systèmes de paiement · Apprentissage automatique</p>
+    <h1>Détecter la fraude dans les transactions mobile money</h1>
+    <p class="lede">Un système d'alerte entraîné sur le passé et testé sur le futur, débarrassé d'une fuite de données, réglé selon un coût métier, et dont chaque décision peut être expliquée.</p>
+    <p class="sim-badge">⚠️ Données <strong>simulées</strong> (PaySim). Aucune transaction n'est réelle ; montants en unités PaySim, pas en FCFA.</p>
+    <dl class="kpis">
+      <div><dt>Fraudes détectées</dt><dd>78,5 %</dd></div>
+      <div><dt>Montant fraudé bloqué</dt><dd>96,9 %</dd></div>
+      <div><dt>Avec la règle existante</dt><dd class="muted">1,1 %</dd></div>
+      <div><dt>PR-AUC (hasard : 0,0075)</dt><dd>0,52</dd></div>
+    </dl>
+    <nav class="toc">
+      <a href="#demo">Démonstration</a>
+      <a href="#contexte">Contexte</a>
+      <a href="#pieges">Méthode</a>
+      <a href="#resultats">Résultats</a>
+      <a href="#shap">Explicabilité</a>
+      <a href="#limites">Limites</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+
+<!-- ======================================================== DEMO -->
+<section id="demo" class="demo-section">
+  <div class="wrap">
+    <h2>La période de test, rejouée transaction par transaction</h2>
+    <p class="section-intro">Chaque transaction arrive, le modèle lui attribue un score de risque, puis rend son verdict. Les compteurs comparent ce que le modèle bloque à ce que bloquerait la règle existante de l'opérateur. Cliquez sur une transaction pour voir pourquoi le modèle a décidé ainsi.</p>
+
+    <div class="controls" role="group" aria-label="Contrôles de la démonstration">
+      <button id="play" class="btn primary" type="button">⏸ Pause</button>
+      <button id="restart" class="btn" type="button">↺ Recommencer</button>
+      <div class="speed" role="radiogroup" aria-label="Vitesse">
+        <span>Vitesse</span>
+        <button type="button" data-speed="1" class="chip">×1</button>
+        <button type="button" data-speed="3" class="chip active">×3</button>
+        <button type="button" data-speed="10" class="chip">×10</button>
+      </div>
+      <label class="thr">
+        <span>Seuil d'alerte <output id="thrOut">0,718</output></span>
+        <input id="thr" type="range" min="0.05" max="0.99" step="0.001" value="0.718">
+      </label>
+    </div>
+
+    <div class="demo-grid">
+      <div class="feed-card">
+        <div class="feed-head">
+          <span>Moment</span><span>Type</span><span class="r">Montant</span><span>Score de risque</span><span>Verdict</span>
+        </div>
+        <ol id="feed" class="feed" aria-live="polite"></ol>
+        <div id="progress" class="progress"><span></span></div>
+      </div>
+
+      <aside class="side">
+        <div class="counter-card">
+          <p class="counter-title">Transactions analysées <strong id="cSeen">0</strong> / <span id="cTotal">0</span></p>
+          <div class="versus">
+            <div>
+              <h3>Modèle XGBoost</h3>
+              <ul class="tally">
+                <li class="st-blocked"><span>Fraudes bloquées</span><strong id="mTP">0</strong></li>
+                <li class="st-missed"><span>Fraudes manquées</span><strong id="mFN">0</strong></li>
+                <li class="st-false"><span>Fausses alertes</span><strong id="mFP">0</strong></li>
+              </ul>
+            </div>
+            <div>
+              <h3>Règle <code>isFlaggedFraud</code></h3>
+              <ul class="tally">
+                <li class="st-blocked"><span>Fraudes bloquées</span><strong id="rTP">0</strong></li>
+                <li class="st-missed"><span>Fraudes manquées</span><strong id="rFN">0</strong></li>
+                <li class="st-false"><span>Fausses alertes</span><strong id="rFP">0</strong></li>
+              </ul>
+            </div>
+          </div>
+          <div class="money">
+            <p>Montant fraudé bloqué</p>
+            <div class="bar-row"><span>Modèle</span><div class="bar"><i id="bModel"></i></div><strong id="pModel">–</strong></div>
+            <div class="bar-row"><span>Règle</span><div class="bar"><i id="bRule"></i></div><strong id="pRule">–</strong></div>
+          </div>
+        </div>
+
+        <div id="detail" class="detail-card">
+          <p class="detail-empty">Cliquez sur une transaction pour afficher l'explication du modèle.</p>
+        </div>
+      </aside>
+    </div>
+
+    <p class="disclaimer" id="disclaimer">Échantillon de démonstration : 420 transactions de la période de test, <strong>enrichi</strong> en fraudes (120) et en fausses alertes (60) pour que la démonstration soit lisible. Dans la réalité, seulement 0,75 % des transactions du test sont frauduleuses : les chiffres réels sont dans la section Résultats.</p>
+  </div>
+</section>
+
+<!-- ======================================================== CONTEXTE -->
+<section id="contexte">
+  <div class="wrap narrow">
+    <h2>Pourquoi ce problème</h2>
+    <p>Dans l'UEMOA, le mobile money est devenu un canal de paiement de masse, souvent le premier accès des ménages aux services financiers. Sa croissance s'accompagne de fraudes (prise de contrôle de comptes, comptes mules, retraits rapides) qui menacent la confiance dans ce système de paiement. Elles justifient aussi la vigilance du superviseur, la BCEAO, qui encadre les émetteurs de monnaie électronique.</p>
+    <h3>Les données</h3>
+    <p><a href="https://www.kaggle.com/datasets/ealaxi/paysim1">PaySim</a> est un simulateur calibré sur un mois de journaux réels d'un opérateur de mobile money africain. Il produit <strong>6 362 620 transactions</strong> sur 743 heures (~31 jours), dont <strong>8 213 fraudes (0,13 %)</strong>.</p>
+    <p>Le scénario de fraude simulé est toujours le même : le fraudeur prend le contrôle d'un compte, <strong>transfère</strong> les fonds vers un compte complice, puis les <strong>retire</strong> en espèces. La fraude n'apparaît donc que dans les types TRANSFER et CASH_OUT.</p>
+    <figure><img src="img/01_fraude_par_type.png" alt="Nombre de transactions et de fraudes par type : la fraude n'existe que dans TRANSFER et CASH_OUT" loading="lazy"></figure>
+  </div>
+</section>
+
+<!-- ======================================================== PIEGES -->
+<section id="pieges" class="alt">
+  <div class="wrap">
+    <h2>Quatre pièges, quatre choix de méthode</h2>
+    <div class="traps">
+      <article>
+        <span class="num">1</span>
+        <h3>Des classes très déséquilibrées</h3>
+        <p>Un modèle qui ne signale jamais rien aurait 99,87 % de bonnes réponses. On n'utilise donc pas l'<em>accuracy</em>, mais le <strong>rappel</strong> (part des fraudes détectées), la <strong>précision</strong> (part des alertes justifiées) et la <strong>PR-AUC</strong>, qui les résume. Les fraudes sont pondérées pendant l'apprentissage plutôt que dupliquées artificiellement (pas de SMOTE).</p>
+      </article>
+      <article>
+        <span class="num">2</span>
+        <h3>Mélanger passé et futur</h3>
+        <p>Un découpage aléatoire laisserait le modèle apprendre sur le jour 25 pour prédire le jour 10. On coupe donc <strong>dans le temps</strong> : environ les 15 premiers jours pour apprendre, les 16 derniers pour tester. Le seuil est réglé sur une période de validation, jamais sur le test.</p>
+        <figure><img src="img/03_evolution_temporelle.png" alt="Volume horaire de transactions et de fraudes : le volume légitime chute après le step 400 alors que la fraude reste stable" loading="lazy"></figure>
+        <p class="note">Le volume légitime chute en fin de période alors que la fraude reste stable : le taux de fraude passe de 0,18 % (train) à 0,75 % (test). Cette dérive fait partie du problème réel, on la garde.</p>
+      </article>
+      <article class="wide">
+        <span class="num">3</span>
+        <h3>La fuite de données dans les soldes</h3>
+        <p>Dans PaySim, <strong>97,6 % des fraudes vident entièrement le compte émetteur</strong>, et la moitié laisse le solde du bénéficiaire à zéro avant et après la transaction (0,1 % des transactions légitimes). C'est la façon dont le simulateur écrit les soldes, pas un comportement de fraudeur. Chaque modèle est donc entraîné <strong>avec</strong> et <strong>sans</strong> ces colonnes.</p>
+        <div class="two">
+          <figure><img src="img/05_courbes_pr_avec_soldes.png" alt="Courbes précision-rappel avec les soldes : XGBoost et régression logistique quasi parfaits" loading="lazy"><figcaption>Avec les soldes : quasi parfait, donc suspect.</figcaption></figure>
+          <figure><img src="img/05_courbes_pr_sans_soldes.png" alt="Courbes précision-rappel sans les soldes : XGBoost PR-AUC 0,52, loin devant les autres" loading="lazy"><figcaption>Sans les soldes : réaliste. C'est ce modèle qui est retenu.</figcaption></figure>
+        </div>
+      </article>
+      <article class="wide">
+        <span class="num">4</span>
+        <h3>Un seuil choisi par le coût, pas à 0,5</h3>
+        <p>Le modèle donne un score entre 0 et 1, et il faut décider à partir de quel score on bloque. On raisonne en coût : <strong>une fraude manquée coûte son montant</strong>, une <strong>fausse alerte coûte 5 000 unités</strong> (temps d'un analyste, client honnête bloqué). Le seuil retenu, 0,718, minimise le coût total sur la période de validation.</p>
+        <figure class="medium"><img src="img/06_cout_seuil.png" alt="Coût total selon le seuil : minimum autour de 0,72" loading="lazy"></figure>
+      </article>
+    </div>
+  </div>
+</section>
+
+<!-- ======================================================== RESULTATS -->
+<section id="resultats">
+  <div class="wrap">
+    <h2>Résultats sur la période de test</h2>
+    <p class="section-intro">571 456 transactions, dont 4 270 fraudes, jamais vues pendant l'apprentissage. Précision, rappel et F1 sont mesurés au seuil optimisé par coût.</p>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Modèle</th><th>Variables</th><th>PR-AUC</th><th>Précision</th><th>Rappel</th><th>F1</th></tr></thead>
+        <tbody>
+          <tr><td>Règle <code>isFlaggedFraud</code></td><td>–</td><td>0,010</td><td>1,000</td><td>0,003</td><td>0,006</td></tr>
+          <tr><td>Isolation Forest</td><td>sans soldes</td><td>0,152</td><td>0,063</td><td>0,629</td><td>0,114</td></tr>
+          <tr><td>Régression logistique</td><td>sans soldes</td><td>0,132</td><td>0,089</td><td>0,529</td><td>0,153</td></tr>
+          <tr class="best"><td>XGBoost</td><td>sans soldes</td><td>0,521</td><td>0,151</td><td>0,785</td><td>0,253</td></tr>
+          <tr class="leak"><td>Isolation Forest</td><td>avec soldes</td><td>0,063</td><td>0,065</td><td>0,607</td><td>0,118</td></tr>
+          <tr class="leak"><td>Régression logistique</td><td>avec soldes</td><td>0,988</td><td>0,979</td><td>0,992</td><td>0,985</td></tr>
+          <tr class="leak"><td>XGBoost</td><td>avec soldes</td><td>1,000</td><td>1,000</td><td>0,993</td><td>0,996</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="cols">
+      <div>
+        <h3>Ce que fait le modèle retenu</h3>
+        <ul class="facts">
+          <li>Il détecte <strong>78,5 % des fraudes</strong> et bloque <strong>96,9 % du montant fraudé</strong>. La règle existante en bloque 1,1 %.</li>
+          <li>Ce rappel a un prix : environ <strong>1 370 alertes par jour</strong>, dont 15 % sont de vraies fraudes. Un analyste vérifie 6 à 7 alertes pour trouver une fraude.</li>
+          <li>Les modèles « avec soldes » ne sont pas retenus : leur score parfait vient de la fuite.</li>
+        </ul>
+      </div>
+      <div>
+        <h3>Un choix de politique, pas seulement de modèle</h3>
+        <p>Plus une fausse alerte coûte cher, plus le seuil monte : moins d'alertes, mais plus de fraudes manquées.</p>
+        <table class="compact">
+          <thead><tr><th>Coût d'une fausse alerte</th><th>Alertes</th><th>Précision</th><th>Rappel</th></tr></thead>
+          <tbody>
+            <tr><td>1 000</td><td>26 585</td><td>0,130</td><td>0,810</td></tr>
+            <tr class="best"><td>5 000 (retenu)</td><td>22 262</td><td>0,151</td><td>0,785</td></tr>
+            <tr><td>20 000</td><td>4 289</td><td>0,491</td><td>0,493</td></tr>
+            <tr><td>100 000</td><td>1 646</td><td>0,829</td><td>0,319</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ======================================================== SHAP -->
+<section id="shap" class="alt">
+  <div class="wrap narrow">
+    <h2>Chaque alerte peut être expliquée</h2>
+    <p>Une banque centrale n'accepte pas une boîte noire. Les valeurs <strong>SHAP</strong> mesurent, pour chaque transaction, combien chaque variable a fait monter ou baisser le score. Sur l'ensemble du test, ce sont le <strong>montant</strong>, l'<strong>historique du bénéficiaire</strong> (un compte mule a peu d'historique) et l'<strong>heure</strong> qui comptent le plus. La nuit, l'activité légitime s'effondre alors que la fraude continue.</p>
+    <figure><img src="img/08_shap_importance.png" alt="Importance SHAP globale : montant, historique du bénéficiaire, heure, type" loading="lazy"></figure>
+    <p>Avec les soldes, ces colonnes écrasent toutes les autres variables, ce qui confirme la fuite :</p>
+    <figure class="medium"><img src="img/11_shap_avec_soldes.png" alt="Importance SHAP du modèle avec soldes : les variables de soldes dominent" loading="lazy"></figure>
+  </div>
+</section>
+
+<!-- ======================================================== LIMITES -->
+<section id="limites">
+  <div class="wrap narrow">
+    <h2>Limites et pistes</h2>
+    <ul class="facts">
+      <li><strong>Données simulées.</strong> Les résultats décrivent la fraude telle que PaySim la génère. Sur des données réelles, l'effet de l'heure et du montant serait plus faible et plus bruité.</li>
+      <li><strong>Dérive.</strong> Le taux de fraude du test est 4 fois celui du train. En production, il faudrait surveiller la dérive et ré-entraîner régulièrement.</li>
+      <li><strong>Temps réel.</strong> Un déploiement demanderait de calculer l'historique des bénéficiaires en continu et de décider en quelques millisecondes.</li>
+      <li><strong>Coût métier.</strong> Le coût d'une fausse alerte est une hypothèse, à calibrer avec l'opérateur.</li>
+      <li><strong>Pistes.</strong> Variables de réseau (graphe émetteur–bénéficiaire pour repérer les comptes mules), calibration des probabilités, validation sur plusieurs fenêtres temporelles.</li>
+    </ul>
+  </div>
+</section>
+
+</main>
+
+<footer>
+  <div class="wrap">
+    <p>Projet réalisé par <strong>Kossivi Silvère ZOLOME</strong> · Master 2 Big Data &amp; IA, UCAO-UUT (Lomé)</p>
+    <p><a href="https://github.com/phareldevX/mobile-money-fraud">Code source, notebooks et méthode complète sur GitHub</a></p>
+    <p class="small">Données : E. A. Lopez-Rojas, A. Elmir, S. Axelsson, « PaySim: A financial mobile money simulator for fraud detection », EMSS 2016. Transactions simulées.</p>
+  </div>
+</footer>
+
+<script src="app.js"></script>
+</body>
+</html>

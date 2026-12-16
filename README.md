@@ -2,6 +2,8 @@
 
 > ⚠️ **Données simulées.** Ce projet utilise PaySim, un jeu de données **synthétique** calibré sur des journaux réels d'un opérateur de mobile money africain. Aucune transaction n'est réelle et les montants sont en unités PaySim (pas en FCFA).
 
+**▶ [Voir la page du projet et la démonstration animée](https://phareldevx.github.io/mobile-money-fraud/)** : la période de test rejouée transaction par transaction, avec le verdict du modèle et son explication.
+
 ## Problème
 
 Dans l'UEMOA, le mobile money est devenu un canal de paiement de masse, souvent le premier accès des ménages aux services financiers. Sa croissance s'accompagne de fraudes (prise de contrôle de comptes, comptes mules, retraits rapides) qui menacent la confiance dans ce système de paiement et justifient la vigilance du superviseur, la BCEAO, qui encadre les émetteurs de monnaie électronique. Ce projet construit et évalue un système d'alerte qui détecte ces fraudes **sur le futur** (découpage temporel), **sans s'appuyer sur des artefacts** du simulateur, avec un **seuil justifié par un coût métier** et des décisions **explicables** transaction par transaction.
@@ -110,6 +112,8 @@ Puis :
 ```powershell
 jupyter nbconvert --to notebook --execute --inplace notebooks/01_exploration.ipynb
 jupyter nbconvert --to notebook --execute --inplace notebooks/02_modelisation.ipynb
+python -m src.export_web          # données de la page web (docs/)
+python -m http.server --directory docs   # page sur http://localhost:8000
 streamlit run app/dashboard.py
 ```
 
@@ -124,7 +128,9 @@ streamlit run app/dashboard.py
 │   ├── features.py             # variables avec / sans soldes
 │   ├── models.py               # Isolation Forest, régression logistique, XGBoost
 │   ├── evaluate.py             # métriques, coût, seuil, graphiques
-│   └── explain.py              # SHAP
+│   ├── explain.py              # SHAP
+│   └── export_web.py           # échantillon de démonstration pour la page web
+├── docs/                       # page web du projet (GitHub Pages) et démonstration animée
 ├── app/
 │   ├── dashboard.py            # tableau de bord Streamlit (seuil interactif)
 │   └── data/                   # petit échantillon exporté (< 1 Mo) utilisé par le tableau de bord
