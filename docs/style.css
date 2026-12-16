@@ -300,6 +300,15 @@ h3 { font-size: var(--fs-h3); margin: 0 0 0.5em; }
   .journal-head span:nth-child(2), .f-type,
   .journal-head span:nth-child(4), .f-score { display: none; }
   .feed { height: 440px; }
+  .f-amt { min-width: 0; }
+  .prose, .footer, .sample-note { overflow-wrap: anywhere; }
+}
+@media (max-width: 380px) {
+  /* Small phones: tighter journal so amount and stamp never overlap. */
+  .journal-head, .feed li { grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px; padding: 0 10px; font-size: 0.86rem; }
+  .stamp { font-size: 0.7rem; padding: 4px 6px 3px; }
+  .journal-bar { padding: 12px 10px; }
+  .ledger { padding: 16px 14px; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
